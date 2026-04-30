@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  # 1. Proxy Inverso (Nginx)
+  proxy:
+    image: nginx:alpine
+    ports:
+      - "${PROXY_PORT:-80}:80"
+    volumes:
+      - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - phpmyadmin
+    networks:
+      - blog-network
+
+  # 2. Blog Frontend (Nuestra imagen personalizada)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: tu_usuario/microblog-frontend:v1.0
+    env_file:
+      - .env
+    depends_on:
+      - db
+      - redis
+    networks:
+      - blog-network
+    # Extra: Healthcheck para comprobar que la web responde
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # 3. Base de Datos (MariaDB)
+  db:
+    image: mariadb:10.11
+    container_name: microblog-db
+    restart: always
+    env_file:
+      - .env
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - blog-network
+    # Extra: Healthcheck para la base de datos
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # 4. Caché (Redis)
+  redis:
+    image: redis:alpine
+    container_name: microblog-redis
+    restart: always
+    volumes:
+      - redis_data:/data
+    networks:
+      - blog-network
+
+  # 5. Administrador de BD (phpMyAdmin)
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: microblog-phpmyadmin
+    env_file:
+      - .env
+    depends_on:
+      - db
+    networks:
+      - blog-network
+
+# Configuración de la red interna
+networks:
+  blog-network:
+    driver: bridge
+
+# Configuración de los volúmenes persistentes
+volumes:
+  db_data:
+  redis_data:
